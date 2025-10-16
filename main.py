@@ -11,13 +11,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
 from torch.optim.lr_scheduler import MultiStepLR
-from data import ModelNet40
+from data import ModelNet40, Stud
 from model import DCP
 from util import transform_point_cloud, npmat2euler
 import numpy as np
 from torch.utils.data import DataLoader
 from tensorboardX import SummaryWriter
 from tqdm import tqdm
+
+import shutil
 
 
 # Part of the code is referred from: https://github.com/floodsung/LearningToCompare_FSL
@@ -42,9 +44,17 @@ def _init_(args):
         os.makedirs('checkpoints/' + args.exp_name)
     if not os.path.exists('checkpoints/' + args.exp_name + '/' + 'models'):
         os.makedirs('checkpoints/' + args.exp_name + '/' + 'models')
-    os.system('cp main.py checkpoints' + '/' + args.exp_name + '/' + 'main.py.backup')
-    os.system('cp model.py checkpoints' + '/' + args.exp_name + '/' + 'model.py.backup')
-    os.system('cp data.py checkpoints' + '/' + args.exp_name + '/' + 'data.py.backup')
+
+    destination_dir = os.path.join('checkpoints', args.exp_name)
+    os.makedirs(destination_dir, exist_ok=True)
+
+    shutil.copy('main.py', os.path.join(destination_dir, 'main.py.backup'))
+    shutil.copy('model.py', os.path.join(destination_dir, 'model.py.backup'))
+    shutil.copy('data.py', os.path.join(destination_dir, 'data.py.backup'))
+    
+    # os.system('cp main.py checkpoints' + '//' + args.exp_name + '//' + 'main.py.backup')
+    # os.system('cp model.py checkpoints' + '//' + args.exp_name + '//' + 'model.py.backup')
+    # os.system('cp data.py checkpoints' + '//' + args.exp_name + '//' + 'data.py.backup')
 
 
 def test_one_epoch(args, net, test_loader):
@@ -170,6 +180,12 @@ def train_one_epoch(args, net, train_loader, opt):
     for src, target, rotation_ab, translation_ab, rotation_ba, translation_ba, euler_ab, euler_ba in tqdm(train_loader):
         src = src.cuda()
         target = target.cuda()
+        batchSize, dim, num = src.size()
+        # for i in range(batchSize):
+        #     point_cloud = src[i, :, :].t().cpu().detach().numpy()
+        #     save_path = f"./data/mytest/source/source_{i}.txt"
+        #     np.savetxt(save_path, point_cloud, fmt='%f', delimiter=' ')
+
         rotation_ab = rotation_ab.cuda()
         translation_ab = translation_ab.cuda()
         rotation_ba = rotation_ba.cuda()
@@ -514,18 +530,18 @@ def train(args, net, train_loader, test_loader, boardio, textio):
 
 def main():
     parser = argparse.ArgumentParser(description='Point Cloud Registration')
-    parser.add_argument('--exp_name', type=str, default='exp', metavar='N',
+    parser.add_argument('--exp_name', type=str, default='exp5', metavar='N',
                         help='Name of the experiment')
     parser.add_argument('--model', type=str, default='dcp', metavar='N',
                         choices=['dcp'],
                         help='Model to use, [dcp]')
-    parser.add_argument('--emb_nn', type=str, default='pointnet', metavar='N',
+    parser.add_argument('--emb_nn', type=str, default='dgcnn', metavar='N',
                         choices=['pointnet', 'dgcnn'],
                         help='Embedding nn to use, [pointnet, dgcnn]')
     parser.add_argument('--pointer', type=str, default='transformer', metavar='N',
                         choices=['identity', 'transformer'],
                         help='Attention-based pointer generator to use, [identity, transformer]')
-    parser.add_argument('--head', type=str, default='svd', metavar='N',
+    parser.add_argument('--head', type=str, default='mlp', metavar='N',
                         choices=['mlp', 'svd', ],
                         help='Head to use, [mlp, svd]')
     parser.add_argument('--emb_dims', type=int, default=512, metavar='N',
@@ -538,11 +554,11 @@ def main():
                         help='Num of dimensions of fc in transformer')
     parser.add_argument('--dropout', type=float, default=0.0, metavar='N',
                         help='Dropout ratio in transformer')
-    parser.add_argument('--batch_size', type=int, default=32, metavar='batch_size',
+    parser.add_argument('--batch_size', type=int, default=8, metavar='batch_size',
                         help='Size of batch)')
     parser.add_argument('--test_batch_size', type=int, default=10, metavar='batch_size',
                         help='Size of batch)')
-    parser.add_argument('--epochs', type=int, default=250, metavar='N',
+    parser.add_argument('--epochs', type=int, default=200, metavar='N',
                         help='number of episode to train ')
     parser.add_argument('--use_sgd', action='store_true', default=False,
                         help='Use SGD')
@@ -564,8 +580,8 @@ def main():
                         help='Wheter to test on unseen category')
     parser.add_argument('--num_points', type=int, default=1024, metavar='N',
                         help='Num of points to use')
-    parser.add_argument('--dataset', type=str, default='modelnet40', choices=['modelnet40'], metavar='N',
-                        help='dataset to use')
+    parser.add_argument('--dataset', type=str, default='stud', choices=['modelnet40', 'stud'], metavar='N',
+                        help='[modelnet40, stud]')
     parser.add_argument('--factor', type=float, default=4, metavar='N',
                         help='Divided factor for rotations')
     parser.add_argument('--model_path', type=str, default='', metavar='N',
@@ -592,13 +608,22 @@ def main():
             ModelNet40(num_points=args.num_points, partition='test', gaussian_noise=args.gaussian_noise,
                        unseen=args.unseen, factor=args.factor),
             batch_size=args.test_batch_size, shuffle=False, drop_last=False)
+    elif args.dataset == 'stud':
+        train_loader = DataLoader(
+            Stud(num_points=args.num_points, partition='train', gaussian_noise=args.gaussian_noise,
+                       unseen=args.unseen, factor=args.factor),
+            batch_size=args.batch_size, shuffle=True, drop_last=True)
+        test_loader = DataLoader(
+            Stud(num_points=args.num_points, partition='test', gaussian_noise=args.gaussian_noise,
+                       unseen=args.unseen, factor=args.factor),
+            batch_size=args.test_batch_size, shuffle=False, drop_last=False)
     else:
         raise Exception("not implemented")
 
     if args.model == 'dcp':
         net = DCP(args).cuda()
         if args.eval:
-            if args.model_path is '':
+            if args.model_path == '':
                 model_path = 'checkpoints' + '/' + args.exp_name + '/models/model.best.t7'
             else:
                 model_path = args.model_path

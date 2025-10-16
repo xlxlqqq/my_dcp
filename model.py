@@ -290,6 +290,9 @@ class DGCNN(nn.Module):
 
     def forward(self, x):
         batch_size, num_dims, num_points = x.size()
+        # print("-------------------------------DGCNN:{}".format(batch_size))
+        # print("-------------------------------DGCNN:{}".format(num_dims))
+        # print("-------------------------------DGCNN:{}".format(num_points))
         x = get_graph_feature(x)
         x = F.relu(self.bn1(self.conv1(x)))
         x1 = x.max(dim=-1, keepdim=True)[0]
